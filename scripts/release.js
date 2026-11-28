@@ -85,16 +85,19 @@ try {
         const stashRef = stashEntry.match(/^(stash@\{\d+\})/);
 
         if (stashRef) {
-          run(`git stash pop ${stashRef[1]}`);
-          console.log("\nPrevious changes restored successfully!");
+          run(`git stash apply ${stashRef[1]}`);
+          console.log("\nChanges restored successfully!");
+
+          // Drop only after successful restoration
+          run(`git stash drop ${stashRef[1]}`);
         }
       } else {
-        console.log("Stash entry not found. Check git stash list manually.");
-        process.exitCode = 1;
+        console.log("No matching stash found. Nothing to restore.");
       }
     } catch (error) {
-      console.error("\nCould not restore stash automatically.");
-      console.error("Your changes should still be available in git stash.");
+      console.error("\nStash restoration failed.");
+      console.error("Your changes are preserved in Git stash.");
+      console.error("Run git stash list to locate them.");
       console.error(error.message);
       process.exitCode = 1;
     }
