@@ -1,13 +1,19 @@
-
 const { execSync } = require("child_process");
 const fs = require("fs");
 
 const releaseType = process.argv[2];
 const allowedTypes = ["patch", "minor", "major"];
 
+let stashCreated = false;
+const stashName = `release-backup-${Date.now()}`;
+
 function run(command) {
   console.log(`\n$ ${command}`);
   execSync(command, { stdio: "inherit" });
+}
+
+function getOutput(command) {
+  return execSync(command, { encoding: "utf8" }).trim();
 }
 
 try {
@@ -15,11 +21,14 @@ try {
     throw new Error("Usage: npm run release -- <patch|minor|major>");
   }
 
-  // Check working directory
-  const status = execSync("git status --porcelain").toString().trim();
+  // Check for pending changes
+  const status = getOutput("git status --porcelain");
 
+  // Stash all changes, including untracked files
   if (status) {
-    throw new Error("Working directory is not clean.");
+    console.log("\nStashing existing changes...");
+    run(`git stash push -u -m "${stashName}"`);
+    stashCreated = true;
   }
 
   // Run validation
@@ -29,20 +38,17 @@ try {
   // Update package version and lockfile
   run(`npm version ${releaseType} --no-git-tag-version`);
 
-  const packageJson = JSON.parse(
-    fs.readFileSync("package.json", "utf8")
-  );
+  const packageJson = JSON.parse(fs.readFileSync("package.json", "utf8"));
 
   const packageName = packageJson.name;
   const version = packageJson.version;
   const tag = `v${version}`;
 
   // Default commit message
-  const commitMessage =
-    `chore(release): publish ${packageName} v${version}`;
+  const commitMessage = `chore(release): publish ${packageName} v${version}`;
 
   // Commit release
-  run("git add package.json package-lock.json");
+  run("git add -A");
   run(`git commit -m "${commitMessage}"`);
 
   // Create annotated tag
@@ -59,8 +65,38 @@ try {
   console.log("\nTo publish and push:");
   console.log("npm publish");
   console.log("git push origin HEAD --follow-tags");
-
 } catch (error) {
   console.error("\nRelease failed:", error.message);
-  process.exit(1);
+  process.exitCode = 1;
+} finally {
+  // Restore previously stashed changes
+  if (stashCreated) {
+    console.log("\nRestoring previously stashed changes...");
+
+    try {
+      // Find the exact stash created by this release
+      const stashList = getOutput("git stash list");
+
+      const stashEntry = stashList
+        .split("\n")
+        .find((entry) => entry.includes(stashName));
+
+      if (stashEntry) {
+        const stashRef = stashEntry.match(/^(stash@\{\d+\})/);
+
+        if (stashRef) {
+          run(`git stash pop ${stashRef[1]}`);
+          console.log("\nPrevious changes restored successfully!");
+        }
+      } else {
+        console.log("Stash entry not found. Check git stash list manually.");
+        process.exitCode = 1;
+      }
+    } catch (error) {
+      console.error("\nCould not restore stash automatically.");
+      console.error("Your changes should still be available in git stash.");
+      console.error(error.message);
+      process.exitCode = 1;
+    }
+  }
 }
