@@ -32,7 +32,8 @@
   "scripts": {
     "build": "tsdown src/index.ts --format esm --format cjs --dts --clean",
     "test": "vitest run",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm run build && npm test",
+    "release": "node scripts/release.js"
   },
   "keywords": [
     "localStorage",
